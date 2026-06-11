@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>VibeSnap - Interactive Capture Screen</title>
+    <!-- Tailwind CSS for modern styling layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --primary: #f43f5e; /* Chromatic Rose */
+            --accent: #f59e0b; /* Golden Hour Amber */
+            --bg: #07090e; /* Deep Obsidian Camera Body */
+        }
+
+        body, html {
+            background-color: var(--bg);
+            /* Soft background sunset glows to match the admin portal */
+            background-image: 
+                radial-gradient(circle at 10% 10%, rgba(244, 63, 94, 0.05) 0%, transparent 40%),
+                radial-gradient(circle at 90% 90%, rgba(245, 158, 11, 0.04) 0%, transparent 40%);
+            overscroll-behavior-y: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* View transition curves */
+        .view-screen {
+            transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.4s;
+        }
+        .view-hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        /* Camera live stage viewport */
+        .camera-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #camera-video {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 10;
+            transition: filter 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Horizontal image inversion for standard natural front selfie viewing */
+        .mirrored {
+            transform: scaleX(-1);
+        }
+
+        #overlay-frame {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: fill; 
+            z-index: 20;
+            pointer-events: none;
+        }
+
+        /* Screen Control glass gradients */
+        .controls-overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            z-index: 30;
+            background: linear-gradient(to top, rgba(7, 9, 14, 0.98) 0%, rgba(7, 9, 14, 0.5) 60%, transparent 100%);
+            padding-bottom: env(safe-area-inset-bottom, 24px);
+        }
+
+        /* Right Hand Selector Sidebar */
+        .filter-sidebar {
+            position: absolute;
+            right: 1.25rem;
+            top: 45%;
+            transform: translateY(-50%);
+            z-index: 40;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .filter-btn {
+            width: 3.5rem;
+            height: 3.5rem;
+            border-radius: 9999px;
+            background: rgba(7, 9, 14, 0.65);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #94a3b8;
+            font-size: 0.65rem;
+            font-weight: 800;
+            letter-spacing: 0.05em;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .filter-btn.active {
+            border-color: var(--primary);
+            background: rgba(244, 63, 94, 0.15);
+            color: var(--primary);
+            transform: scale(1.1);
+            box-shadow: 0 0 15px rgba(244, 63, 94, 0.35);
+        }
+
+        /* Shutter trigger button micro-transitions */
+        .shutter-btn {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .shutter-btn:active {
+            transform: scale(0.88);
+        }
+
+        /* Shutter in recording state */
+        .shutter-btn.recording {
+            background-color: #ef4444 !important;
+            border-color: #fca5a5 !important;
+            border-radius: 20%;
+            animation: pulse-red 1s infinite alternate;
+        }
+
+        @keyframes pulse-red {
+            from { box-shadow: 0 0 10px rgba(239, 68, 68, 0.5); }
+            to { box-shadow: 0 0 25px rgba(239, 68, 68, 0.9); }
+        }
+
+        /* Camera Shutter Flash effect overlay */
+        #flash-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: white;
+            z-index: 50;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.4s ease-out;
+        }
+        #flash-overlay.flash {
+            opacity: 1;
+            transition: none;
+        }
+
+        /* Toast feedback slide animation */
+        #toast-container {
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transform: translateY(-150%);
+        }
+        #toast-container.show {
+            transform: translateY(0);
+        }
+        
+        /* Spin transition class for camera switch mechanism */
+        .rotate-active {
+            animation: swapSpin 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        @keyframes swapSpin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(180deg); }
+        }
+
+        /* Sliding Mode selector indicator pill */
+        .mode-option.active {
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.12);
+            font-weight: 850;
+        }
+    </style>
+</head>
+<body class="text-white h-screen w-screen overflow-hidden font-sans antialiased bg-slate-950">
+
+    <!-- Toast Notification Overlay Panel -->
+    <div id="toast-container" class="fixed top-6 left-0 right-0 z-50 flex justify-center pointer-events-none px-4">
+        <div id="toast-pill" class="bg-slate-950/95 border border-rose-500/30 text-rose-400 px-6 py-3.5 rounded-full shadow-2xl flex items-center space-x-3 backdrop-blur-md">
+            <svg id="toast-icon" class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"></svg>
+            <span id="toast-msg" class="font-semibold text-sm tracking-wide">Ready</span>
+        </div>
+    </div>
+
+    <!-- Active Video Recording HUD Overlay -->
+    <div id="recording-hud" class="absolute top-6 left-6 z-40 bg-red-600/90 border border-red-500 px-4 py-2 rounded-full flex items-center space-x-2 text-xs font-bold tracking-wider animate-pulse hidden">
+        <span class="w-2.5 h-2.5 rounded-full bg-white"></span>
+        <span id="recording-timer">00:00</span>
+    </div>
+
+    <!-- 1. GUEST INTRO WELCOME PANEL -->
+    <div id="intro-view" class="view-screen fixed inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-950 to-slate-900 p-6 z-40">
+        <div class="max-w-md w-full text-center space-y-10">
+            <div class="space-y-4">
+                <!-- Dynamic Aperture Sunset Logo to match setup Kiosk -->
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gradient-to-tr from-rose-500 to-amber-500 shadow-xl shadow-rose-500/20 mb-2 animate-pulse">
+                    <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                </div>
+                <h1 class="text-5xl font-black tracking-tight text-white">VibeSnap</h1>
+                <p id="event-tag" class="text-amber-400 text-lg font-bold tracking-widest uppercase">#VibeSnap</p>
+            </div>
+            
+            <div class="bg-slate-900/45 p-8 rounded-[2rem] border border-slate-800/85 backdrop-blur-md shadow-2xl">
+                <p class="text-slate-300 mb-8 text-base leading-relaxed">Let's capture the vibe! Take stunning photos or record quick video snapshots. They sync instantly with the setup display screen.</p>
+                <button id="start-btn" class="w-full bg-gradient-to-r from-rose-500 to-amber-500 text-white text-lg font-black py-4.5 px-8 rounded-full shadow-[0_0_25px_rgba(244,63,94,0.3)] transition-all active:scale-95 uppercase tracking-widest">
+                    TAP TO START
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. HIGH RESPONSE CAPTURE FEED STAGE -->
+    <div id="camera-view" class="view-screen view-hidden fixed inset-0 z-30">
+        <div class="camera-container">
+            <!-- Camera Stream display stream rendering viewport -->
+            <video id="camera-video" autoplay playsinline muted></video>
+            
+            <!-- Branded PNG frame template with subtle watermark embedded -->
+            <img id="overlay-frame" alt="Frame Overlay">
+            
+            <!-- Quick shutter flash panel -->
+            <div id="flash-overlay"></div>
+
+            <!-- Vertically layered CSS Photo Filters Side Drawer -->
+            <div id="filter-sidebar" class="filter-sidebar">
+                <button class="filter-btn active" data-filter="none">NORM</button>
+                <button class="filter-btn" data-filter="grayscale(100%)">B&W</button>
+                <button class="filter-btn" data-filter="sepia(80%) contrast(1.15)">VNTG</button>
+                <button class="filter-btn" data-filter="saturate(1.45) hue-rotate(12deg) contrast(1.1)">POP</button>
+            </div>
+
+            <!-- Bottom Interactive UI Media Tray -->
+            <div class="controls-overlay flex flex-col items-center pb-10">
+                <!-- Mode Selector Pill -->
+                <div class="flex bg-slate-950/80 border border-white/10 rounded-full p-1 mb-6 backdrop-blur-md z-40 select-none">
+                    <button id="mode-photo" class="mode-option active px-5 py-2 text-xs font-bold rounded-full transition-all tracking-wider">PHOTO</button>
+                    <button id="mode-video" class="mode-option px-5 py-2 text-xs font-bold rounded-full text-slate-400 hover:text-slate-200 transition-all tracking-wider">VIDEO</button>
+                </div>
+
+                <div class="flex justify-between items-center w-full px-10">
+                    <!-- Lens Direction Switch Button -->
+                    <button id="flip-btn" class="w-14 h-14 bg-white/10 hover:bg-white/20 backdrop-blur-md rounded-full flex items-center justify-center border border-white/15 text-white active:scale-90 transition-transform duration-100" title="Switch Camera">
+                        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 7h1a2 2 0 001.73-1L8.8 4.4a1 1 0 01.87-.4h4.66a1 1 0 01.87.4l1.07 1.6A2 2 0 0018 7h1a3 3 0 013 3v8a3 3 0 01-3 3H5a3 3 0 01-3-3v-8a3 3 0 013-3z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9.5 14.5a3 3 0 014.24 0M14.5 13v2.5H12M14.5 11.5a3 3 0 01-4.24 0M9.5 13v-2.5H12" />
+                        </svg>
+                    </button>
+
+                    <!-- Shutter button -->
+                    <button id="snap-btn" class="shutter-btn w-20 h-20 bg-white rounded-full border-[5px] border-slate-300 shadow-2xl flex items-center justify-center relative active:scale-90" title="Capture Action">
+                        <div id="shutter-inner" class="w-15 h-15 rounded-full border-2 border-slate-200 absolute bg-white transition-all duration-250"></div>
+                    </button>
+
+                    <!-- Exit/Done Event Flow -->
+                    <button id="done-btn" class="w-14 h-14 bg-rose-500/80 hover:bg-rose-500/95 backdrop-blur-md rounded-full flex items-center justify-center border border-rose-400 text-white active:scale-90" title="Finish Camera Session">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Background Canvas Processing Core -->
+    <canvas id="capture-canvas" class="hidden"></canvas>
+
+    <script>
+        // Parse payload variables sent by kiosk dynamic QR mapping
+        const urlParams = new URLSearchParams(window.location.search);
+        const eventId = urlParams.get('event') || 'VibeSnap';
+        const rawFolderId = urlParams.get('rawId') || 'preview_raw_folder';
+        const editFolderId = urlParams.get('editId') || 'preview_edited_folder';
+        const videoFolderId = urlParams.get('videoId') || 'preview_video_folder';
+
+        // DOM elements references mapping
+        const introView = document.getElementById('intro-view');
+        const cameraView = document.getElementById('camera-view');
+        const video = document.getElementById('camera-video');
+        const overlayFrame = document.getElementById('overlay-frame');
+        const canvas = document.getElementById('capture-canvas');
+        const flashOverlay = document.getElementById('flash-overlay');
+        const toastContainer = document.getElementById('toast-container');
+        const toastMsg = document.getElementById('toast-msg');
+        const toastIcon = document.getElementById('toast-icon');
+        const toastPill = document.getElementById('toast-pill');
+        const flipBtn = document.getElementById('flip-btn');
+        const snapBtn = document.getElementById('snap-btn');
+        const shutterInner = document.getElementById('shutter-inner');
+        const filterSidebar = document.getElementById('filter-sidebar');
+
+        // Mode Switching selectors
+        const modePhoto = document.getElementById('mode-photo');
+        const modeVideo = document.getElementById('mode-video');
+        const recordingHud = document.getElementById('recording-hud');
+        const recordingTimer = document.getElementById('recording-timer');
+
+        // Capture properties and camera state tracks
+        let currentStream = null;
+        let useFrontCamera = true;
+        let isUploading = false;
+        let activeMode = 'photo'; // 'photo' or 'video'
+        let currentFilter = 'none';
+
+        // Video recording specific handles
+        let mediaRecorder = null;
+        let recordedChunks = [];
+        let isRecording = false;
+        let recordingSeconds = 0;
+        let timerInterval = null;
+        const MAX_VIDEO_LENGTH = 15; // 15 seconds limit
+
+        // Set branding elements mapping
+        document.getElementById('event-tag').textContent = `#${eventId}`;
+
+        // Generate the Sunset-gradient template frame layout on startup
+        function buildPremiumMockFrame() {
+            const svgString = `
+                <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+                    <defs>
+                        <!-- Sunset Rose and Amber Linear Gradient Frame Border -->
+                        <linearGradient id="sunset-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#f43f5e" />
+                            <stop offset="100%" stop-color="#f59e0b" />
+                        </linearGradient>
+                        <filter id="white-glow" x="-20%" y="-20%" width="140%" height="140%">
+                            <feGaussianBlur stdDeviation="6" result="blur" />
+                            <feMerge>
+                                <feMergeNode in="blur" />
+                                <feMergeNode in="SourceGraphic" />
+                            </feMerge>
+                        </filter>
+                    </defs>
+                    <rect width="1080" height="1920" fill="none" />
+                    <rect x="25" y="25" width="1030" height="1870" fill="none" stroke="url(#sunset-grad)" stroke-width="32" rx="35" />
+                    <text x="975" y="1835" 
+                          font-family="-apple-system, BlinkMacSystemFont, sans-serif" 
+                          font-size="44" 
+                          font-weight="900" 
+                          fill="rgba(255, 255, 255, 0.85)" 
+                          text-anchor="end" 
+                          letter-spacing="0.05em"
+                          filter="url(#white-glow)">#${eventId}</text>
+                </svg>
+            `;
+            overlayFrame.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgString)}`;
+        }
+        buildPremiumMockFrame();
+
+        // Register filter action click handlers
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                if (isUploading || isRecording) return;
+                document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+                e.currentTarget.classList.add('active');
+                currentFilter = e.currentTarget.getAttribute('data-filter');
+                video.style.filter = currentFilter;
+            });
+        });
+
+        // Toggle capture modes
+        modePhoto.addEventListener('click', () => {
+            if (isRecording || isUploading) return;
+            activeMode = 'photo';
+            modePhoto.classList.add('active');
+            modePhoto.classList.remove('text-slate-400');
+            modeVideo.classList.remove('active');
+            modeVideo.classList.add('text-slate-400');
+            shutterInner.className = "w-15 h-15 rounded-full border-2 border-slate-200 absolute bg-white transition-all";
+            filterSidebar.classList.remove('opacity-40', 'pointer-events-none');
+        });
+
+        modeVideo.addEventListener('click', () => {
+            if (isRecording || isUploading) return;
+            activeMode = 'video';
+            modeVideo.classList.add('active');
+            modeVideo.classList.remove('text-slate-400');
+            modePhoto.classList.remove('active');
+            modePhoto.classList.add('text-slate-400');
+            shutterInner.className = "w-12 h-12 rounded-lg border-2 border-slate-200 absolute bg-red-500 transition-all";
+            // Disable sidebar filters during video (highly recommended on mobile for webm stream stabilization)
+            filterSidebar.classList.add('opacity-40', 'pointer-events-none');
+        });
+
+        // Toast controller helper
+        function showToast(message, type = 'success') {
+            toastMsg.textContent = message;
+            
+            if (type === 'loading') {
+                toastIcon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>`;
+                toastIcon.classList.add('animate-spin');
+                toastPill.className = "bg-slate-900 border border-rose-500/30 text-rose-400 px-6 py-3.5 rounded-full shadow-2xl flex items-center space-x-3 backdrop-blur-md";
+            } else if (type === 'error') {
+                toastIcon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>`;
+                toastIcon.classList.remove('animate-spin');
+                toastPill.className = "bg-slate-900 border border-rose-500/30 text-rose-400 px-6 py-3.5 rounded-full shadow-2xl flex items-center space-x-3 backdrop-blur-md";
+            } else {
+                toastIcon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>`;
+                toastIcon.classList.remove('animate-spin');
+                toastPill.className = "bg-slate-900 border border-amber-500/30 text-amber-400 px-6 py-3.5 rounded-full shadow-2xl flex items-center space-x-3 backdrop-blur-md";
+            }
+
+            toastContainer.classList.add('show');
+            if (type !== 'loading') {
+                setTimeout(() => toastContainer.classList.remove('show'), 3000);
+            }
+        }
+
+        // Camera feed initialization controller
+        async function startCamera() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+            }
+
+            const constraints = {
+                video: {
+                    facingMode: useFrontCamera ? "user" : "environment",
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 }
+                },
+                audio: true // Enabled for video snapshots
+            };
+
+            try {
+                currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = currentStream;
+                if (useFrontCamera) {
+                    video.classList.add('mirrored');
+                } else {
+                    video.classList.remove('mirrored');
+                }
+            } catch (err) {
+                console.error(err);
+                // Fallback trying without microphone permission just in case
+                try {
+                    constraints.audio = false;
+                    currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+                    video.srcObject = currentStream;
+                } catch (subErr) {
+                    showToast("Cannot initialize camera feed.", "error");
+                    stopCamera();
+                }
+            }
+        }
+
+        function stopCamera() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+                currentStream = null;
+            }
+            video.srcObject = null;
+            cameraView.classList.add('view-hidden');
+            introView.classList.remove('view-hidden');
+        }
+
+        // Event and workflow triggers registration
+        document.getElementById('start-btn').addEventListener('click', () => {
+            introView.classList.add('view-hidden');
+            cameraView.classList.remove('view-hidden');
+            startCamera();
+        });
+
+        flipBtn.addEventListener('click', () => {
+            if (isUploading || isRecording) return;
+            
+            // Trigger temporary visual spin animation feedback on press
+            flipBtn.classList.add('rotate-active');
+            setTimeout(() => flipBtn.classList.remove('rotate-active'), 450);
+
+            useFrontCamera = !useFrontCamera;
+            startCamera();
+        });
+
+        document.getElementById('done-btn').addEventListener('click', () => {
+            if (isUploading || isRecording) return;
+            stopCamera();
+        });
+
+        // --- SHUTTER ENGINE ROUTER ---
+        snapBtn.addEventListener('click', () => {
+            if (isUploading) return;
+
+            if (activeMode === 'photo') {
+                capturePhoto();
+            } else if (activeMode === 'video') {
+                if (!isRecording) {
+                    startVideoRecording();
+                } else {
+                    stopVideoRecording();
+                }
+            }
+        });
+
+        // --- 1. PHOTO CAPTURE ENGINE ---
+        function capturePhoto() {
+            // Trigger visual overlay flash cue
+            flashOverlay.classList.add('flash');
+            setTimeout(() => flashOverlay.classList.remove('flash'), 50);
+
+            // Synchronize dimensions to high-quality camera output resolution
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+
+            // Apply mirror transformations if front selfie lens is currently active
+            if (useFrontCamera) {
+                ctx.translate(canvas.width, 0);
+                ctx.scale(-1, 1);
+            }
+
+            // A: CAPTURE RAW BLOB (Filtered Feed, NO Frame Overlay)
+            ctx.filter = currentFilter;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            canvas.toBlob((rawBlob) => {
+                console.log(`[RAW TARGET]: uploading file into raw folder ID ${rawFolderId}`);
+            }, 'image/jpeg', 0.90);
+
+            // B: CAPTURE EDITED BLOB (Filtered Feed + Frame Overlay)
+            if (useFrontCamera) {
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+            }
+
+            ctx.filter = 'none';
+            ctx.drawImage(overlayFrame, 0, 0, canvas.width, canvas.height);
+
+            canvas.toBlob((framedBlob) => {
+                console.log(`[EDITED TARGET]: uploading framed file into edited folder ID ${editFolderId}`);
+                
+                showToast("Saving RAW and EDITED files to Drive...", "loading");
+                
+                isUploading = true;
+                setTimeout(() => {
+                    showToast("Photo captured! Check the display board. 📸");
+                    isUploading = false;
+                }, 1800);
+            }, 'image/jpeg', 0.90);
+        }
+
+        // --- 2. VIDEO CAPTURE ENGINE ---
+        function startVideoRecording() {
+            recordedChunks = [];
+            
+            // Pick compatible recorder formats (iOS vs Android fallbacks)
+            let options = { mimeType: 'video/webm;codecs=vp9,opus' };
+            if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+                options.mimeType = 'video/webm;codecs=vp8,opus';
+                if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+                    options.mimeType = 'video/mp4'; 
+                }
+            }
+
+            try {
+                mediaRecorder = new MediaRecorder(currentStream, { mimeType: options.mimeType });
+            } catch (e) {
+                mediaRecorder = new MediaRecorder(currentStream); // Fallback to system defaults
+            }
+
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data && e.data.size > 0) {
+                    recordedChunks.push(e.data);
+                }
+            };
+
+            mediaRecorder.onstop = () => {
+                const videoBlob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || 'video/mp4' });
+                
+                // Trigger upload routing simulation
+                console.log(`[VIDEO TARGET]: uploading recorded video file into video folder ID ${videoFolderId}`);
+                showToast("Syncing Video to Drive...", "loading");
+                
+                isUploading = true;
+                setTimeout(() => {
+                    showToast("Video uploaded! Check the kiosk. 🎬");
+                    isUploading = false;
+                }, 2500);
+            };
+
+            // Start Recorder
+            mediaRecorder.start();
+            isRecording = true;
+            recordingSeconds = 0;
+
+            // Shutter recording style state transitions
+            snapBtn.classList.add('recording');
+            shutterInner.className = "w-6 h-6 bg-white rounded absolute transition-all";
+            recordingHud.classList.remove('hidden');
+            recordingTimer.textContent = "00:00";
+
+            // Start HUD timer tracking
+            timerInterval = setInterval(() => {
+                recordingSeconds++;
+                const formattedMin = String(Math.floor(recordingSeconds / 60)).padStart(2, '0');
+                const formattedSec = String(recordingSeconds % 60).padStart(2, '0');
+                recordingTimer.textContent = `${formattedMin}:${formattedSec}`;
+
+                // Force Auto-Stop on Limit boundary
+                if (recordingSeconds >= MAX_VIDEO_LENGTH) {
+                    stopVideoRecording();
+                }
+            }, 1000);
+        }
+
+        function stopVideoRecording() {
+            if (!isRecording) return;
+            
+            clearInterval(timerInterval);
+            mediaRecorder.stop();
+            isRecording = false;
+
+            // Reset UI states
+            snapBtn.classList.remove('recording');
+            shutterInner.className = "w-12 h-12 rounded-lg border-2 border-slate-200 absolute bg-red-500 transition-all";
+            recordingHud.classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
