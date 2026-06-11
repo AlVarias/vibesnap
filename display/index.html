@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VibeSnap - Setup & Display Kiosk</title>
+    <!-- Tailwind CSS for high-end styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- QRCode.js Library for instant client generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Google Identity Services and Google Client API -->
+    <script async defer src="https://apis.google.com/js/api.js"></script>
+    <script async defer src="https://accounts.google.com/gsi/client"></script>
+    
+    <style>
+        :root {
+            --bg: #07090e;
+            --primary: #f43f5e; /* Chromatic Rose/Camera Flash */
+            --accent: #f59e0b; /* Golden Hour Amber */
+        }
+        body {
+            background-color: var(--bg);
+            /* Photographic bokeh/light leak simulation in the background */
+            background-image: 
+                radial-gradient(circle at 15% 15%, rgba(244, 63, 94, 0.08) 0%, transparent 45%),
+                radial-gradient(circle at 85% 85%, rgba(245, 158, 11, 0.06) 0%, transparent 45%);
+            color: #f1f5f9;
+            font-family: system-ui, -apple-system, sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* View State Transitions */
+        .view-section {
+            transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.4s;
+        }
+        .hidden-view {
+            opacity: 0;
+            visibility: hidden;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: -1;
+        }
+
+        /* Drag & Drop Area adjustments with warm glowing hover states */
+        .file-drop-area {
+            border: 2px dashed #334155;
+            border-radius: 1rem;
+            padding: 2rem;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+            position: relative;
+        }
+        .file-drop-area:hover, .file-drop-area.dragover {
+            border-color: var(--primary);
+            background-color: rgba(244, 63, 94, 0.03);
+            box-shadow: 0 0 15px rgba(244, 63, 94, 0.15);
+        }
+        .file-input {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        /* Premium Kiosk Display Panel */
+        #kiosk-view {
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-color: #020408;
+        }
+        .glass-panel {
+            background: rgba(10, 15, 30, 0.7);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.85);
+        }
+
+        #qrcode {
+            background: white;
+            padding: 1.25rem;
+            border-radius: 1.5rem;
+            display: inline-block;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.6);
+        }
+
+        /* Animated Toast styling */
+        #toast-container {
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transform: translateY(-150%);
+        }
+        #toast-container.show { transform: translateY(0); }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col justify-between">
+
+    <!-- Toast UI Portal -->
+    <div id="toast-container" class="fixed top-6 left-0 right-0 z-50 flex justify-center pointer-events-none px-4">
+        <div id="toast-box" class="bg-slate-950/95 border border-rose-500/30 text-rose-400 px-6 py-3.5 rounded-full shadow-2xl flex items-center space-x-3 backdrop-blur-md">
+            <span id="toast-msg" class="font-semibold text-sm tracking-wide">Status Update</span>
+        </div>
+    </div>
+
+    <!-- 1. ADMIN AND SETUP VIEW -->
+    <main id="setup-view" class="view-section flex-1 container mx-auto px-4 py-12 max-w-4xl">
+        <div class="text-center mb-10">
+            <!-- Camera Aperture Theme Logo Concept -->
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gradient-to-tr from-rose-500 to-amber-500 shadow-xl shadow-rose-500/20 mb-4 animate-pulse">
+                <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+            </div>
+            <h1 class="text-5xl font-black text-white mb-2 tracking-tight">VibeSnap <span class="bg-gradient-to-r from-rose-500 to-amber-400 bg-clip-text text-transparent">Studio Hub</span></h1>
+            <p class="text-slate-400">Sync your smartphone snapshots to a stunning event screen with automated Google Drive folders.</p>
+        </div>
+
+        <div class="bg-slate-900/30 p-8 rounded-3xl border border-slate-800/80 backdrop-blur-md shadow-2xl space-y-8">
+            
+            <!-- Google Auth Integration Dashboard -->
+            <div class="space-y-4">
+                <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                    <h2 class="text-xl font-bold text-rose-400 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                        </svg>
+                        1. Google Drive Integration (Upgraded for Videos)
+                    </h2>
+                    <span id="drive-status" class="px-3.5 py-1 rounded-full text-xs font-bold bg-slate-850 text-slate-500 border border-slate-700">Not Connected</span>
+                </div>
+                
+                <p class="text-sm text-slate-400 leading-relaxed">By authenticating here, VibeSnap will process raw photos, styled watermark photos, and video clips completely serverless straight from the guests' devices.</p>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider">Client ID</label>
+                        <input type="text" id="client-id" placeholder="xxxx.apps.googleusercontent.com" class="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-4 text-sm text-white focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider">API Key</label>
+                        <input type="password" id="api-key" placeholder="AIzaSy..." class="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-4 text-sm text-white focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider">Parent Folder ID</label>
+                        <input type="text" id="parent-folder-id" placeholder="1A2b3C4d5E6f..." class="w-full bg-slate-950 border border-slate-800 rounded-xl py-2.5 px-4 text-sm text-white focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all">
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-4 pt-3">
+                    <button type="button" id="auth-btn" class="bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 active:scale-95 text-white text-sm font-bold py-3 px-6 rounded-xl transition-all flex items-center shadow-lg shadow-rose-600/20">
+                        <svg class="w-5 h-5 mr-2" viewBox="0 0 24 24" fill="currentColor"><path d="M12.545,10.239v3.821h5.445c-0.712,2.315-2.647,3.972-5.445,3.972c-3.332,0-6.033-2.701-6.033-6.032s2.701-6.032,6.033-6.032c1.498,0,2.866,0.549,3.921,1.453l2.814-2.814C17.503,2.988,15.139,2,12.545,2C7.021,2,2.543,6.477,2.543,12s4.478,10,10.002,10c8.396,0,10.249-7.85,9.426-11.748L12.545,10.239z"/></svg>
+                        Authenticate Google Services
+                    </button>
+                    <p id="folder-status-text" class="text-sm text-slate-400 font-medium"></p>
+                </div>
+            </div>
+
+            <!-- Configuration Lockout Panel (Enabled post-auth) -->
+            <form id="config-form" class="space-y-8 opacity-40 pointer-events-none transition-all duration-300" onsubmit="event.preventDefault();">
+                <!-- Event Identity -->
+                <div class="space-y-4">
+                    <h2 class="text-xl font-bold text-rose-400 border-b border-slate-800 pb-3 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"></path></svg>
+                        2. Event Details
+                    </h2>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 mb-1.5 uppercase tracking-wider">Event Name / Hashtag</label>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-0 flex items-center pl-4 text-rose-500 font-bold">#</span>
+                            <input type="text" id="event-hashtag" required placeholder="SummerFest2026" class="w-full bg-slate-950 border border-slate-800 rounded-xl py-3 pl-8 pr-4 text-white font-semibold focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Custom Design Files Drop Area -->
+                <div class="space-y-4">
+                    <h2 class="text-xl font-bold text-rose-400 border-b border-slate-800 pb-3 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                        3. Custom Design Uploads (Optional)
+                    </h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <!-- Custom PNG frame override -->
+                        <div class="file-drop-area" id="frame-drop">
+                            <input type="file" id="frame-input" accept="image/png" class="file-input">
+                            <svg class="w-10 h-10 mx-auto text-slate-500 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v12a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"></path></svg>
+                            <p class="text-sm font-semibold text-slate-300">Custom Frame Overlay (PNG)</p>
+                            <p class="text-xs text-slate-500 mt-1">Overlay with transparent center</p>
+                            <img id="frame-preview" class="max-h-20 mx-auto mt-4 rounded-lg hidden" alt="Frame preview">
+                        </div>
+
+                        <!-- Custom JPG Kiosk backdrop override -->
+                        <div class="file-drop-area" id="backdrop-drop">
+                            <input type="file" id="backdrop-input" accept="image/jpeg, image/png" class="file-input">
+                            <svg class="w-10 h-10 mx-auto text-slate-500 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                            <p class="text-sm font-semibold text-slate-300">TV/Kiosk Backdrop (JPG)</p>
+                            <p class="text-xs text-slate-500 mt-1">Displays behind QR Code info panel</p>
+                            <img id="backdrop-preview" class="max-h-20 mx-auto mt-4 rounded-lg hidden" alt="Backdrop preview">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Launch Button -->
+                <button type="button" id="launch-btn" class="w-full bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 hover:from-rose-400 hover:to-amber-450 text-white text-lg font-black py-4.5 px-8 rounded-2xl shadow-[0_0_25px_rgba(244,63,94,0.3)] transition-all uppercase tracking-wider active:scale-98">
+                    Launch Fullscreen Kiosk
+                </button>
+            </form>
+            
+            <!-- Bypass Link for Isolated Sandbox Previews -->
+            <div class="text-center pt-3 border-t border-slate-800">
+                <button id="bypass-btn" class="text-xs text-slate-500 hover:text-slate-300 underline transition-colors">Preview Mode: Bypass Cloud Auth</button>
+            </div>
+        </div>
+    </main>
+
+    <!-- 2. FULLSCREEN KIOSK DISPLAY VIEW -->
+    <div id="kiosk-view" class="view-section hidden-view fixed inset-0 z-50 flex items-center justify-center p-6">
+        <!-- Main Info Glass Board -->
+        <div class="glass-panel p-10 md:p-16 rounded-[2rem] text-center max-w-2xl w-full flex flex-col items-center">
+            <h1 class="text-5xl md:text-6xl font-black text-white mb-3 tracking-tight">VibeSnap</h1>
+            <p id="kiosk-hashtag" class="text-2xl md:text-3xl text-amber-400 font-extrabold tracking-wider mb-8">#EventTag</p>
+            
+            <!-- QR Code Render Location -->
+            <div id="qrcode" class="mb-8"></div>
+            
+            <div class="space-y-2">
+                <p class="text-2xl font-bold text-slate-100">Scan code to capture!</p>
+                <p class="text-slate-400 text-base max-w-sm mx-auto">Take photos, apply filters, or record video clips that sync directly to the live event gallery.</p>
+            </div>
+            
+            <p class="text-slate-600 text-xs mt-12 select-none opacity-40">Double tap anywhere to exit kiosk mode</p>
+        </div>
+    </div>
+
+    <!-- Minimalist Footer -->
+    <footer class="text-center py-6 border-t border-slate-900 text-xs text-slate-600">
+        VibeSnap Photobooth Core Systems &bull; Serverless Client Integration
+    </footer>
+
+    <script>
+        // DOM Handles
+        const setupView = document.getElementById('setup-view');
+        const kioskView = document.getElementById('kiosk-view');
+        const configForm = document.getElementById('config-form');
+        const hashtagInput = document.getElementById('event-hashtag');
+        const kioskHashtag = document.getElementById('kiosk-hashtag');
+        const qrcodeContainer = document.getElementById('qrcode');
+        const authBtn = document.getElementById('auth-btn');
+        const driveStatus = document.getElementById('drive-status');
+        const folderStatusText = document.getElementById('folder-status-text');
+        const toastContainer = document.getElementById('toast-container');
+        const toastMsg = document.getElementById('toast-msg');
+        const toastBox = document.getElementById('toast-box');
+
+        // State Variables
+        let rawFolderId = '';
+        let editedFolderId = '';
+        let videoFolderId = '';
+        let backdropDataUrl = '';
+        let frameDataUrl = '';
+        let wakeLock = null;
+        let tokenClient;
+        const SCOPES = 'https://www.googleapis.com/auth/drive';
+
+        // Toast Helper
+        function showToast(msg, type = 'success') {
+            toastMsg.textContent = msg;
+            if (type === 'error') {
+                toastBox.className = "bg-rose-950 border border-rose-500/30 text-rose-300 px-6 py-3.5 rounded-full shadow-2xl flex items-center space-x-3 backdrop-blur-md";
+            } else {
+                toastBox.className = "bg-slate-900 border border-rose-500/30 text-rose-400 px-6 py-3.5 rounded-full shadow-2xl flex items-center space-x-3 backdrop-blur-md";
+            }
+            toastContainer.classList.add('show');
+            setTimeout(() => toastContainer.classList.remove('show'), 3000);
+        }
+
+        // --- GOOGLE DRIVE AUTHENTICATION PROTOCOL ---
+        authBtn.addEventListener('click', () => {
+            const clientId = document.getElementById('client-id').value.trim();
+            const apiKey = document.getElementById('api-key').value.trim();
+            const parentId = document.getElementById('parent-folder-id').value.trim();
+
+            if (!clientId || !apiKey || !parentId) {
+                showToast("Fill in all parameters inside Step 1 to authorize.", "error");
+                return;
+            }
+
+            folderStatusText.textContent = "Connecting...";
+
+            gapi.client.init({
+                apiKey: apiKey,
+                discoveryDocs: ['https://www.googleapis.com/discovery/v1/apis/drive/v3/rest'],
+            }).then(() => {
+                tokenClient = google.accounts.oauth2.initTokenClient({
+                    client_id: clientId,
+                    scope: SCOPES,
+                    callback: async (resp) => {
+                        if (resp.error !== undefined) throw (resp);
+                        
+                        // Set authenticated state
+                        driveStatus.textContent = "Connected";
+                        driveStatus.className = "px-3.5 py-1 rounded-full text-xs font-bold bg-rose-950 border border-rose-500/40 text-rose-400";
+                        folderStatusText.textContent = "Verifying Drive folders...";
+                        
+                        await setupFolders(parentId);
+                    },
+                });
+                tokenClient.requestAccessToken({prompt: 'consent'});
+            }).catch(err => {
+                console.error(err);
+                showToast("Google connection failed. Double-check Client Credentials.", "error");
+                folderStatusText.textContent = "Failed initialization.";
+            });
+        });
+
+        async function setupFolders(parentId) {
+            try {
+                // Find or build subfolders inside parent folder path
+                rawFolderId = await findOrCreateSubFolder('raw', parentId);
+                editedFolderId = await findOrCreateSubFolder('edited photo', parentId);
+                videoFolderId = await findOrCreateSubFolder('video', parentId);
+
+                folderStatusText.innerHTML = `<span class="text-rose-400 font-bold">✓ Workspace mapped with Video Support</span>`;
+                showToast("Google Workspace integrated! Design options unlocked.");
+                configForm.classList.remove('opacity-40', 'pointer-events-none');
+            } catch (err) {
+                console.error(err);
+                showToast("Workspace setup failed. Check parent permissions.", "error");
+            }
+        }
+
+        async function findOrCreateSubFolder(name, parentId) {
+            let response = await gapi.client.drive.files.list({
+                q: `name='${name}' and mimeType='application/vnd.google-apps.folder' and '${parentId}' in parents and trashed=false`,
+                fields: 'files(id, name)',
+                spaces: 'drive'
+            });
+
+            const files = response.result.files;
+            if (files && files.length > 0) {
+                return files[0].id;
+            }
+
+            // Create if missing
+            let meta = {
+                'name': name,
+                'mimeType': 'application/vnd.google-apps.folder',
+                'parents': [parentId]
+            };
+            response = await gapi.client.drive.files.create({
+                resource: meta,
+                fields: 'id'
+            });
+            return response.result.id;
+        }
+
+        // --- PREVIEW FILE LOADER ---
+        function attachPreview(inputId, previewId, onLoaded) {
+            const el = document.getElementById(inputId);
+            const prev = document.getElementById(previewId);
+            el.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                        prev.src = ev.target.result;
+                        prev.classList.remove('hidden');
+                        onLoaded(ev.target.result);
+                    };
+                    reader.readAsDataURL(file);
+                }
+            });
+        }
+        attachPreview('backdrop-input', 'backdrop-preview', (data) => backdropDataUrl = data);
+        attachPreview('frame-input', 'frame-preview', (data) => frameDataUrl = data);
+
+        // --- WAKE LOCK API ---
+        async function getWakeLock() {
+            if ('wakeLock' in navigator) {
+                try {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                } catch (err) {
+                    console.log('Wake lock rejected by system.');
+                }
+            }
+        }
+        function dropWakeLock() {
+            if (wakeLock) {
+                wakeLock.release().then(() => wakeLock = null);
+            }
+        }
+
+        // --- KIOSK PRESENTATION TRIGGER ---
+        function runKiosk() {
+            const rawTag = hashtagInput.value.trim().replace(/^#/, '');
+            const tag = rawTag || 'VibeSnap';
+
+            kioskHashtag.textContent = `#${tag}`;
+
+            if (backdropDataUrl) {
+                kioskView.style.backgroundImage = `url(${backdropDataUrl})`;
+            } else {
+                kioskView.style.backgroundImage = 'linear-gradient(to bottom right, #020617, #0f172a, #020617)';
+            }
+
+            // Generate structured QR payload
+            qrcodeContainer.innerHTML = '';
+            
+            // Build absolute URL mapped to camera sub-page path structure
+            const currentOrigin = window.location.origin + window.location.pathname.replace('display/index.html', '').replace('display/', '');
+            const targetCamUrl = `${currentOrigin}camera/index.html?event=${tag}&rawId=${rawFolderId}&editId=${editedFolderId}&videoId=${videoFolderId}`;
+
+            new QRCode(qrcodeContainer, {
+                text: targetCamUrl,
+                width: 260,
+                height: 260,
+                colorDark: "#020617",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.H
+            });
+
+            // Swap views
+            setupView.classList.add('hidden-view');
+            kioskView.classList.remove('hidden-view');
+
+            try {
+                if (document.documentElement.requestFullscreen) {
+                    document.documentElement.requestFullscreen();
+                }
+                getWakeLock();
+            } catch (err) {}
+        }
+
+        document.getElementById('launch-btn').addEventListener('click', runKiosk);
+
+        // Bypass for standalone sandbox testing
+        document.getElementById('bypass-btn').addEventListener('click', () => {
+            rawFolderId = 'mock_sandbox_raw';
+            editedFolderId = 'mock_sandbox_edited';
+            videoFolderId = 'mock_sandbox_video';
+            configForm.classList.remove('opacity-40', 'pointer-events-none');
+            driveStatus.textContent = "Preview Mode";
+            driveStatus.className = "px-3.5 py-1 rounded-full text-xs font-bold bg-amber-950 border border-amber-500/40 text-amber-400";
+            runKiosk();
+        });
+
+        // Safe Exit via Double Tap
+        function exitKiosk() {
+            kioskView.classList.add('hidden-view');
+            setupView.classList.remove('hidden-view');
+            if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen();
+            }
+            dropWakeLock();
+        }
+
+        kioskView.addEventListener('dblclick', exitKiosk);
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement && !kioskView.classList.contains('hidden-view')) {
+                exitKiosk();
+            }
+        });
+    </script>
+</body>
+</html>
